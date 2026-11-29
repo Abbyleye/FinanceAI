@@ -12,6 +12,7 @@ import Settings from "./pages/Settings";
 import Demo from "./pages/Demo";
 import PWAUpdatePrompt from "./PWAUpdatePrompt";
 import PWAInstallPrompt from "./PWAInstallPrompt";
+import AdminDashboard from "./pages/AdminDashboard";
 
 function ProtectedRoute({ children }) {
   const token = sessionStorage.getItem("financeai_access_token");
@@ -45,6 +46,17 @@ function App() {
         <Route path="/expenses" element={<FinancePage view="expenses" />} />
         <Route path="/budgets" element={<FinancePage view="budgets" />} />
         <Route path="/insights" element={<FinancePage view="insights" />} />
+
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout>
+                <AdminDashboard />
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
 
         <Route
           path="/profile"

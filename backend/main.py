@@ -1,6 +1,7 @@
 
 import os
 from datetime import date
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
@@ -8,17 +9,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, FiniteFloat, field_validator
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 load_dotenv()
 
 from ai_service import generate_spending_insights
 from auth import router as auth_router
 from database import Base, SessionLocal, engine
-from models import Expense, User
+from models import AdminAuditLog, Expense, User
 from security import verify_access_token
 
 
+class AccountStatusUpdate(BaseModel):
+    is_active: bool
+
+
+class AdminRoleUpdate(BaseModel):
+    role: Literal["user", "admin"]
 app = FastAPI(title="FinanceAI API")
 
 app.include_router(auth_router)
@@ -165,6 +172,55 @@ def admin_overview(
         "active_users": active_users,
     }
 
+@app.get("/admin/users")
+def list_users(
+    search: str | None = None,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    """Return a read-only directory of platform users."""
+
+    users_query = db.query(User)
+
+    # Search by full name or email when a search term is provided.
+    if search and search.strip():
+        search_term = f"%{search.strip()}%"
+
+        from sqlalchemy import or_
+
+        users_query = users_query.filter(
+            or_(
+                User.full_name.ilike(search_term),
+                User.email.ilike(search_term),
+            )
+        )
+
+    total = users_query.count()
+
+    users = (
+        users_query
+        .order_by(User.created_at.desc(), User.id.desc())
+        .all()
+    )
+
+    return {
+        "total": total,
+        "users": [
+            {
+                "id": user.id,
+                "full_name": user.full_name,
+                "email": user.email,
+                "role": user.role,
+                "is_active": user.is_active,
+                "created_at": (
+                    user.created_at.isoformat()
+                    if user.created_at
+                    else None
+                ),
+            }
+            for user in users
+        ],
+    }
 
 @app.get("/admin/administrators")
 def list_administrators(
@@ -190,6 +246,230 @@ def list_administrators(
             }
             for administrator in administrators
         ]
+    }
+
+
+@app.get("/admin/audit-logs")
+def list_admin_audit_logs(
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_super_admin),
+):
+    """List recent account-management audit records."""
+
+    actor = aliased(User)
+    target = aliased(User)
+
+    records = (
+        db.query(AdminAuditLog, actor, target)
+        .join(actor, AdminAuditLog.actor_user_id == actor.id)
+        .join(target, AdminAuditLog.target_user_id == target.id)
+        .order_by(
+            AdminAuditLog.created_at.desc(),
+            AdminAuditLog.id.desc(),
+        )
+        .limit(100)
+        .all()
+    )
+
+    return {
+        "total": len(records),
+        "audit_logs": [
+            {
+                "id": log.id,
+                "actor": {
+                    "id": administrator.id,
+                    "full_name": administrator.full_name,
+                    "email": administrator.email,
+                },
+                "target": {
+                    "id": affected_user.id,
+                    "full_name": affected_user.full_name,
+                    "email": affected_user.email,
+                },
+                "action": log.action,
+                "previous_is_active": log.previous_is_active,
+                "new_is_active": log.new_is_active,
+                "previous_role": log.previous_role,
+                "new_role": log.new_role,
+                "created_at": (
+                    log.created_at.isoformat()
+                    if log.created_at
+                    else None
+                ),
+            }
+            for log, administrator, affected_user in records
+        ],
+    }
+
+
+@app.patch("/admin/users/{user_id}/status")
+def update_user_status(
+    user_id: int,
+    status_data: AccountStatusUpdate,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_super_admin),
+):
+    """Activate or deactivate a user account with an audit record."""
+
+    target_user = (
+        db.query(User)
+        .filter(User.id == user_id)
+        .with_for_update()
+        .first()
+    )
+
+    if target_user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found.",
+        )
+
+    if target_user.id == current_admin.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot change your own account status.",
+        )
+
+    if target_user.role == "super_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot change another Super Admin's account status.",
+        )
+
+    previous_status = target_user.is_active
+    new_status = status_data.is_active
+
+    if previous_status == new_status:
+        return {
+            "message": "Account status is already set to the requested value.",
+            "changed": False,
+            "user": {
+                "id": target_user.id,
+                "full_name": target_user.full_name,
+                "email": target_user.email,
+                "role": target_user.role,
+                "is_active": target_user.is_active,
+            },
+        }
+
+    target_user.is_active = new_status
+
+    audit_log = AdminAuditLog(
+        actor_user_id=current_admin.id,
+        target_user_id=target_user.id,
+        action="activated" if new_status else "deactivated",
+        previous_is_active=previous_status,
+        new_is_active=new_status,
+    )
+
+    db.add(audit_log)
+
+    try:
+        db.commit()
+        db.refresh(target_user)
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": (
+            "Account activated successfully."
+            if new_status
+            else "Account deactivated successfully."
+        ),
+        "changed": True,
+        "user": {
+            "id": target_user.id,
+            "full_name": target_user.full_name,
+            "email": target_user.email,
+            "role": target_user.role,
+            "is_active": target_user.is_active,
+        },
+    }
+
+
+
+@app.patch("/admin/users/{user_id}/role")
+def update_user_role(
+    user_id: int,
+    role_data: AdminRoleUpdate,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_super_admin),
+):
+    """Promote a user to admin or demote an admin to user."""
+
+    target_user = (
+        db.query(User)
+        .filter(User.id == user_id)
+        .with_for_update()
+        .first()
+    )
+
+    if target_user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found.",
+        )
+
+    if target_user.role == "super_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="A Super Admin's role cannot be changed.",
+        )
+
+    previous_role = target_user.role
+    new_role = role_data.role
+
+    if previous_role == new_role:
+        return {
+            "message": "User already has the requested role.",
+            "changed": False,
+            "user": {
+                "id": target_user.id,
+                "full_name": target_user.full_name,
+                "email": target_user.email,
+                "role": target_user.role,
+                "is_active": target_user.is_active,
+            },
+        }
+
+    previous_status = target_user.is_active
+
+    target_user.role = new_role
+
+    audit_log = AdminAuditLog(
+        actor_user_id=current_admin.id,
+        target_user_id=target_user.id,
+        action="role_changed",
+        previous_is_active=previous_status,
+        new_is_active=previous_status,
+        previous_role=previous_role,
+        new_role=new_role,
+    )
+
+    db.add(audit_log)
+
+    try:
+        db.commit()
+        db.refresh(target_user)
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": (
+            "Administrator privileges granted successfully."
+            if new_role == "admin"
+            else "Administrator privileges removed successfully."
+        ),
+        "changed": True,
+        "user": {
+            "id": target_user.id,
+            "full_name": target_user.full_name,
+            "email": target_user.email,
+            "role": target_user.role,
+            "is_active": target_user.is_active,
+        },
     }
 
 

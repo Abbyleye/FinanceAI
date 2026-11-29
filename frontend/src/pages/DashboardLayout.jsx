@@ -1,3 +1,4 @@
+
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
 const navItems = [
@@ -9,6 +10,12 @@ const navItems = [
   { path: "/settings", label: "Settings", icon: "⚙" },
 ];
 
+const adminNavItem = {
+  path: "/admin",
+  label: "Admin",
+  icon: "🛡",
+};
+
 const navLinkStyle =
   "flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-600 transition hover:bg-emerald-50 hover:text-[#087F5B]";
 
@@ -17,6 +24,22 @@ const activeLinkStyle =
 
 function DashboardLayout({ children }) {
   const navigate = useNavigate();
+
+  // Read the currently logged-in user.
+  let user = null;
+
+  try {
+    user = JSON.parse(sessionStorage.getItem("financeai_user") || "null");
+  } catch {
+    user = null;
+  }
+
+  // Only administrator accounts should see the Admin link.
+  const isAdmin = ["admin", "super_admin"].includes(user?.role);
+
+  const visibleNavItems = isAdmin
+    ? [...navItems, adminNavItem]
+    : navItems;
 
   function handleLogout() {
     sessionStorage.removeItem("financeai_access_token");
@@ -48,7 +71,7 @@ function DashboardLayout({ children }) {
         </div>
 
         <nav className="space-y-1 px-3 py-4" aria-label="Main navigation">
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
@@ -146,7 +169,7 @@ function DashboardLayout({ children }) {
         className="fixed inset-x-0 bottom-0 z-30 border-t border-emerald-900/10 bg-white/95 px-1 py-2 shadow-lg backdrop-blur md:hidden"
       >
         <div className="mx-auto flex max-w-lg items-center justify-around gap-1">
-          {navItems.slice(0, 4).map((item) => (
+          {visibleNavItems.slice(0, isAdmin ? 5 : 4).map((item) => (
             <NavLink
               key={item.path}
               to={item.path}

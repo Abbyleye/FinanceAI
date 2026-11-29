@@ -53,3 +53,38 @@ class Expense(Base):
         nullable=True,
         index=True,
     )
+
+class AdminAuditLog(Base):
+    __tablename__ = "admin_audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    actor_user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
+    )
+
+    target_user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
+    )
+
+    action = Column(String(20), nullable=False)
+
+    previous_is_active = Column(Boolean, nullable=False)
+
+    new_is_active = Column(Boolean, nullable=False)
+
+    previous_role = Column(String(20), nullable=True)
+
+    new_role = Column(String(20), nullable=True)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
