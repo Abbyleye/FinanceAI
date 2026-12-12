@@ -31,10 +31,10 @@ app = FastAPI(title="FinanceAI API")
 app.include_router(auth_router)
 
 
-# Create missing tables when the application starts.
-# Existing database columns are managed through Alembic migrations.
-Base.metadata.create_all(bind=engine)
-
+# Automatically create missing tables in local development.
+# Production database changes are managed through Alembic migrations.
+if os.getenv("AUTO_CREATE_TABLES", "true").lower() == "true":
+    Base.metadata.create_all(bind=engine)
 
 # --------------------------------------------------
 # CORS CONFIGURATION
