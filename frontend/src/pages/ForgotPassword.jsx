@@ -1,6 +1,51 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
+const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+
 function ForgotPassword() {
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setMessage("");
+    setError("");
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/auth/forgot-password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Please enter a valid email address."
+        );
+      }
+
+      setMessage(data.message);
+    } catch (err) {
+      setError(
+        err.message === "Failed to fetch"
+          ? "Cannot connect to FinanceAI. Please try again shortly."
+          : err.message
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#FAF9F4] px-4 py-10 text-slate-800">
       <div
@@ -30,21 +75,62 @@ function ForgotPassword() {
             </h1>
 
             <p className="mt-3 text-sm leading-6 text-slate-600">
-              Password recovery is not available yet. You can return to the
-              login page or create an account if you are new to FinanceAI.
+              Enter your account email and we will send you a link to choose a
+              new password. The link works for 15 minutes.
             </p>
           </div>
 
-          <div className="mt-8 rounded-xl border border-emerald-900/10 bg-[#FAF9F4] p-4">
-            <p className="text-sm leading-6 text-slate-600">
-              We have not connected a password-reset service to the backend
-              yet. No reset email will be sent from this page.
-            </p>
-          </div>
+          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+            <div>
+              <label
+                htmlFor="forgot-email"
+                className="mb-2 block text-sm font-semibold text-slate-700"
+              >
+                Email Address
+              </label>
+
+              <input
+                id="forgot-email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
+                required
+                className="w-full rounded-xl border border-emerald-900/15 bg-white px-4 py-3 text-slate-800 outline-none placeholder:text-slate-400 transition focus:border-[#087F5B] focus:ring-2 focus:ring-emerald-600/15"
+              />
+            </div>
+
+            {error && (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm leading-5 text-red-700"
+              >
+                {error}
+              </p>
+            )}
+
+            {message && (
+              <p
+                role="status"
+                className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-5 text-emerald-800"
+              >
+                {message}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-[#087F5B] py-3.5 font-bold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-[#066749] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? "Sending..." : "Send Reset Link"}
+            </button>
+          </form>
 
           <Link
             to="/login"
-            className="mt-6 block w-full rounded-xl bg-[#087F5B] py-3.5 text-center font-bold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-[#066749]"
+            className="mt-6 block text-center text-sm font-bold text-[#087F5B] transition hover:text-[#066749]"
           >
             Back to Log In
           </Link>

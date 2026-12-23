@@ -1,10 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models import User
+from password_reset import (
+    delivery_available,
+    redeem_reset_token,
+    send_reset_link,
+)
 from security import (
     create_access_token,
     hash_password,
@@ -49,6 +54,20 @@ class LoginRequest(BaseModel):
     @classmethod
     def normalize_email(cls, value: str) -> str:
         return value.lower()
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 def user_response(user: User):
@@ -136,4 +155,47 @@ def login_user(
         "access_token": access_token,
         "token_type": "bearer",
         "user": user_response(user),
+    }
+
+
+@router.post("/auth/forgot-password")
+def forgot_password(
+    request_data: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+):
+    # Checked before looking at the email, so the answer is the same
+    # for every address and never reveals who has an account.
+    if not delivery_available():
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset emails are not available yet.",
+        )
+
+    background_tasks.add_task(send_reset_link, request_data.email)
+
+    return {
+        "message": (
+            "If an account exists for this email, "
+            "a password reset link has been sent."
+        ),
+    }
+
+
+@router.post("/auth/reset-password")
+def reset_password(
+    reset_data: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    if not redeem_reset_token(
+        db,
+        reset_data.token,
+        reset_data.new_password,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="This reset link is invalid or has expired.",
+        )
+
+    return {
+        "message": "Password changed successfully. You can now log in.",
     }
