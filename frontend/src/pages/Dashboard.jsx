@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 
 import ReactMarkdown from "react-markdown";
 
+import BankAlertReader from "../components/BankAlertReader";
+
 import {
 
   PieChart,
@@ -144,6 +146,8 @@ function Dashboard({ view = "dashboard" }) {
   const [showBudgetForm, setShowBudgetForm] = useState(false);
 
   const [showExpenseForm, setShowExpenseForm] = useState(false);
+
+  const [showAlertReader, setShowAlertReader] = useState(false);
 
   const [expenseToDelete, setExpenseToDelete] = useState(null);
 
@@ -415,6 +419,16 @@ function Dashboard({ view = "dashboard" }) {
 
     setShowExpenseForm(false);
 
+    setShowAlertReader(false);
+
+  };
+
+  // Fill the expense form from a bank alert. The user still checks and saves it.
+  const fillFromAlert = (suggestion) => {
+    setExpenseName(suggestion.name || "");
+    setAmount(String(suggestion.amount));
+    setCategory(suggestion.category || "");
+    setDate(suggestion.date || getToday());
   };
 
   const handleBalanceSubmit = (event) => {
@@ -1453,7 +1467,23 @@ function Dashboard({ view = "dashboard" }) {
 
             </div>
 
-            <button
+            <div className="flex flex-wrap gap-3">
+              {!showExpenseForm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetExpenseForm();
+                    setError("");
+                    setShowExpenseForm(true);
+                    setShowAlertReader(true);
+                  }}
+                  className={secondaryButtonStyle}
+                >
+                  Paste Bank Alert
+                </button>
+              )}
+
+              <button
 
               type="button"
 
@@ -1490,6 +1520,7 @@ function Dashboard({ view = "dashboard" }) {
               {showExpenseForm ? "Close Form" : "+ Add Expense"}
 
             </button>
+            </div>
 
           </div>
 
@@ -1504,6 +1535,10 @@ function Dashboard({ view = "dashboard" }) {
               </h4>
 
               <p className="mt-2 text-sm text-slate-500">Enter your expense details below.</p>
+
+              {showAlertReader && editingExpenseId === null && (
+                <BankAlertReader apiFetch={apiFetch} onRead={fillFromAlert} />
+              )}
 
               <form onSubmit={handleSubmit} className="mt-5 grid gap-5 sm:grid-cols-2">
 

@@ -15,6 +15,7 @@ load_dotenv()
 
 from ai_service import generate_spending_insights
 from auth import router as auth_router
+from bank_alerts import read_bank_alert
 from database import Base, SessionLocal, engine
 from models import AdminAuditLog, Expense, User
 from security import verify_access_token
@@ -556,6 +557,42 @@ def create_expense(
             status_code=500,
             detail="Could not save the expense.",
         ) from error
+
+
+class BankAlertText(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/expenses/read-alert")
+def read_alert(
+    alert: BankAlertText,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Suggest an expense from a pasted bank alert. Nothing is saved."""
+
+    try:
+        suggestion = read_bank_alert(alert.text)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+
+    # Warn when an expense with the same amount and date already exists.
+    possible_duplicate = (
+        suggestion["date"] is not None
+        and db.query(Expense)
+        .filter(
+            Expense.user_id == current_user.id,
+            Expense.amount == suggestion["amount"],
+            Expense.date == date.fromisoformat(suggestion["date"]),
+        )
+        .first()
+        is not None
+    )
+
+    return {**suggestion, "possible_duplicate": possible_duplicate}
 
 
 @app.get("/expenses")
