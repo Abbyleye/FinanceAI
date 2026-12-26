@@ -47,7 +47,7 @@ CREDIT = r"\b(?:credit(?:ed)?|cr|received|deposit(?:ed)?|got|refund(?:ed)?|rever
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
 
-# Checked in order. Category names must match the list in Dashboard.jsx.
+# Checked in order. Category names must match frontend/src/categories.js.
 CATEGORY_WORDS = [
     ("Others", ["charge", "charges", "stamp duty", "vat", "maintenance fee"]),
     ("Airtime", ["airtime", "data", "recharge", "vtu", "mtn", "airtel", "glo", "9mobile"]),

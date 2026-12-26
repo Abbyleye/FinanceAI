@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 
 import BankAlertReader from "../components/BankAlertReader";
+import { expenseCategories } from "../categories";
 import { loadFinances, saveFinances } from "../finances";
 
 import {
@@ -25,35 +26,6 @@ import {
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
-const categories = [
-
-  "Airtime",
-
-  "Clothing",
-
-  "Education",
-
-  "Entertainment",
-
-  "Food",
-
-  "Giving",
-
-  "Healthcare",
-
-  "Housing",
-
-  "Personal Care",
-
-  "Savings",
-
-  "Transport",
-
-  "Utilities",
-
-  "Others",
-
-];
 
 const chartColors = [
 
@@ -753,7 +725,7 @@ function Dashboard({ view = "dashboard" }) {
 
   const getCategoryColor = (categoryName) => {
 
-    const index = categories.indexOf(categoryName);
+    const index = expenseCategories.indexOf(categoryName);
 
     return chartColors[index >= 0 ? index % chartColors.length : 0];
 
@@ -1512,6 +1484,16 @@ function Dashboard({ view = "dashboard" }) {
                 </button>
               )}
 
+              {!showExpenseForm && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/statement")}
+                  className={secondaryButtonStyle}
+                >
+                  Upload Statement
+                </button>
+              )}
+
               <button
 
               type="button"
@@ -1643,7 +1625,7 @@ function Dashboard({ view = "dashboard" }) {
 
                     <option value="">Select a category</option>
 
-                    {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+                    {expenseCategories.map((item) => <option key={item} value={item}>{item}</option>)}
 
                   </select>
 
@@ -1707,7 +1689,7 @@ function Dashboard({ view = "dashboard" }) {
 
               <option value="">All categories</option>
 
-              {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+              {expenseCategories.map((item) => <option key={item} value={item}>{item}</option>)}
 
             </select>
 

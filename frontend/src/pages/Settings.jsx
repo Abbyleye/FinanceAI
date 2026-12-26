@@ -1,8 +1,9 @@
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { loadFinances, saveFinances } from "../finances";
+import { useApiFetch } from "../useApiFetch";
 
 const inputStyle =
   "w-full rounded-xl border border-emerald-900/15 bg-white px-4 py-3 text-slate-800 outline-none focus:border-[#087F5B] focus:ring-2 focus:ring-emerald-600/15";
@@ -11,7 +12,7 @@ const buttonStyle =
   "rounded-xl bg-[#087F5B] px-5 py-3 font-semibold text-white transition hover:bg-[#066749]";
 
 function Settings() {
-  const navigate = useNavigate();
+  const apiFetch = useApiFetch();
 
   const [budget, setBudget] = useState("");
   const [budgetIsSet, setBudgetIsSet] = useState(false);
@@ -36,24 +37,6 @@ function Settings() {
   );
 
   const [message, setMessage] = useState("");
-
-  async function apiFetch(url, options = {}) {
-    const headers = new Headers(options.headers || {});
-    headers.set(
-      "Authorization",
-      `Bearer ${sessionStorage.getItem("financeai_access_token")}`
-    );
-
-    const response = await fetch(url, { ...options, headers });
-
-    if (response.status === 401) {
-      sessionStorage.removeItem("financeai_access_token");
-      sessionStorage.removeItem("financeai_user");
-      navigate("/login", { replace: true });
-    }
-
-    return response;
-  }
 
   useEffect(() => {
     loadFinances(apiFetch)

@@ -1,14 +1,16 @@
 
 import os
+from collections import Counter
 from datetime import date
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, FiniteFloat, field_validator
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 load_dotenv()
@@ -19,6 +21,7 @@ from bank_alerts import read_bank_alert
 from database import Base, SessionLocal, engine
 from models import AdminAuditLog, Expense, User, UserFinances
 from security import verify_access_token
+from statements import MAX_FILE_BYTES, read_statement
 
 
 class AccountStatusUpdate(BaseModel):
@@ -635,6 +638,128 @@ def read_alert(
     )
 
     return {**suggestion, "possible_duplicate": possible_duplicate}
+
+
+async def uploaded_file(request: Request) -> bytes:
+    """Read an uploaded file, stopping as soon as it is too large."""
+    content = bytearray()
+
+    async for chunk in request.stream():
+        content += chunk
+        if len(content) > MAX_FILE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="This file is larger than 5 MB. Try a shorter period.",
+            )
+
+    return bytes(content)
+
+
+@app.post("/expenses/read-statement")
+def read_uploaded_statement(
+    current_user: User = Depends(get_current_user),
+    content: bytes = Depends(uploaded_file),
+    db: Session = Depends(get_db),
+):
+    """List the payments in an Excel statement. Nothing is saved."""
+
+    try:
+        statement = read_statement(content)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+
+    saved = (
+        db.query(Expense)
+        .filter(Expense.user_id == current_user.id)
+        .order_by(Expense.id)
+        .all()
+    )
+
+    imported = {expense.source_key for expense in saved if expense.source_key}
+
+    # Reuse the category this user last chose for the same name.
+    usual_category = {
+        expense.name.lower(): expense.category for expense in saved
+    }
+
+    # Expenses added by hand or from an alert, which may be the same payment.
+    other = Counter(
+        (expense.date.isoformat(), round(expense.amount, 2))
+        for expense in saved
+        if not expense.source_key
+    )
+
+    for payment in statement["payments"]:
+        payment["category"] = (
+            usual_category.get(payment["name"].lower())
+            or payment["category"]
+            or "Others"
+        )
+
+        same = (payment["date"], round(payment["amount"], 2))
+
+        if payment["source_key"] in imported:
+            payment["status"] = "already_added"
+        elif payment.pop("refunded"):
+            payment["status"] = "refunded"
+        elif other[same] > 0:
+            other[same] -= 1
+            payment["status"] = "possible_duplicate"
+        else:
+            payment["status"] = "new"
+
+        payment.pop("refunded", None)
+
+    return statement
+
+
+class StatementExpense(ExpenseCreate):
+    source_key: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class StatementImport(BaseModel):
+    expenses: list[StatementExpense] = Field(min_length=1, max_length=5000)
+
+
+@app.post("/expenses/import", status_code=201)
+def import_expenses(
+    statement: StatementImport,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Save the payments the user approved. All are saved, or none."""
+
+    existing = {
+        key
+        for (key,) in db.query(Expense.source_key).filter(
+            Expense.user_id == current_user.id,
+            Expense.source_key.is_not(None),
+        )
+    }
+
+    added = 0
+
+    for expense in statement.expenses:
+        if expense.source_key in existing:
+            continue
+
+        existing.add(expense.source_key)
+        db.add(Expense(**expense.model_dump(), user_id=current_user.id))
+        added += 1
+
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This statement is already being added. Please check your expenses.",
+        ) from error
+
+    return {"added": added, "skipped": len(statement.expenses) - added}
 
 
 @app.get("/expenses")

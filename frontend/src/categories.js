@@ -1,0 +1,15 @@
+export const expenseCategories = [
+  "Airtime",
+  "Clothing",
+  "Education",
+  "Entertainment",
+  "Food",
+  "Giving",
+  "Healthcare",
+  "Housing",
+  "Personal Care",
+  "Savings",
+  "Transport",
+  "Utilities",
+  "Others",
+];

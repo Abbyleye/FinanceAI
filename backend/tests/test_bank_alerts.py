@@ -128,7 +128,7 @@ def test_account_and_reference_numbers_are_removed_from_the_name():
 def test_categories_exist_in_the_frontend():
     from pathlib import Path
 
-    page = Path(__file__).parents[2] / "frontend/src/pages/Dashboard.jsx"
+    page = Path(__file__).parents[2] / "frontend/src/categories.js"
     source = page.read_text(encoding="utf-8")
     for category, _ in CATEGORY_WORDS:
         assert f'"{category}"' in source

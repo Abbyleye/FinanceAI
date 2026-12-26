@@ -10,6 +10,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
+import StatementUpload from "./pages/StatementUpload";
 import Demo from "./pages/Demo";
 import PWAUpdatePrompt from "./PWAUpdatePrompt";
 import PWAInstallPrompt from "./PWAInstallPrompt";
@@ -60,6 +61,16 @@ function App() {
           }
         />
 
+        <Route
+          path="/statement"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout>
+                <StatementUpload />
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/profile"
           element={

@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
 )
 from sqlalchemy.sql import func
 
@@ -53,6 +54,15 @@ class Expense(Base):
         nullable=True,
         index=True,
     )
+
+    # Identifies a payment added from a bank statement, so uploading the
+    # same statement again cannot add it twice. Empty for other expenses.
+    source_key = Column(String(64), nullable=True)
+
+    __table_args__ = (
+        Index("ux_expenses_user_source", "user_id", "source_key", unique=True),
+    )
+
 
 class AdminAuditLog(Base):
     __tablename__ = "admin_audit_logs"
