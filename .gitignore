@@ -22,3 +22,7 @@ dist/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local backups (may contain private data)
+*.bak
+*.dump

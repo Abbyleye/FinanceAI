@@ -27,6 +27,10 @@ engine_options = {}
 
 if DATABASE_URL.startswith("sqlite"):
     engine_options["connect_args"] = {"check_same_thread": False}
+else:
+    # Hosted databases may close idle connections. Test each saved
+    # connection before use and reconnect if it was closed.
+    engine_options["pool_pre_ping"] = True
 
 engine = create_engine(
     DATABASE_URL,
