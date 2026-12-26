@@ -1,53 +1,65 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import { useApiFetch } from "../useApiFetch";
+
+const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+
 const inputStyle =
   "w-full rounded-xl border border-emerald-900/15 bg-white px-4 py-3 text-slate-800 outline-none focus:border-[#087F5B] focus:ring-2 focus:ring-emerald-600/15";
 
 const buttonStyle =
   "rounded-xl bg-[#087F5B] px-5 py-3 font-semibold text-white transition hover:bg-[#066749]";
 
-function getSavedProfile() {
+function getLoggedInUser() {
+  // Older versions kept a copy here that other people using the same
+  // browser could see.
+  localStorage.removeItem("financeai_profile");
+
   try {
-    const savedProfile = localStorage.getItem("financeai_profile");
-    const loginUser = JSON.parse(
-      sessionStorage.getItem("financeai_user") || "{}"
-    );
+    const user = JSON.parse(sessionStorage.getItem("financeai_user") || "{}");
 
-    const saved = savedProfile ? JSON.parse(savedProfile) : {};
-
-    return {
-      name: saved.name || loginUser.full_name || loginUser.name || "",
-      email: saved.email || loginUser.email || "",
-    };
+    return { name: user.full_name || "", email: user.email || "" };
   } catch {
     return { name: "", email: "" };
   }
 }
 
 function Profile() {
-  const [profile, setProfile] = useState(getSavedProfile);
+  const apiFetch = useApiFetch();
+
+  const [profile, setProfile] = useState(getLoggedInUser);
   const [name, setName] = useState(profile.name);
-  const [email, setEmail] = useState(profile.email);
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
-  function handleSave(event) {
+  async function handleSave(event) {
     event.preventDefault();
+    setError("");
+    setSaving(true);
 
-    const updatedProfile = {
-      name: name.trim(),
-      email: email.trim(),
-    };
+    try {
+      const response = await apiFetch(`${API_URL}/me`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ full_name: name }),
+      });
 
-    localStorage.setItem(
-      "financeai_profile",
-      JSON.stringify(updatedProfile)
-    );
+      if (!response.ok) throw new Error();
 
-    setProfile(updatedProfile);
-    setEditing(false);
-    setMessage("Your profile details have been saved in this browser.");
+      const user = await response.json();
+      sessionStorage.setItem("financeai_user", JSON.stringify(user));
+
+      setProfile({ name: user.full_name, email: user.email });
+      setEditing(false);
+      setMessage("Your name has been saved.");
+    } catch {
+      setError("Your name was not saved. Please check it and try again.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -119,38 +131,20 @@ function Profile() {
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="profile-email"
-                  className="mb-2 block text-sm font-semibold"
-                >
-                  Email address
-                </label>
-                <input
-                  id="profile-email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  maxLength={254}
-                  required
-                  className={inputStyle}
-                  placeholder="Enter your email"
-                />
-                <p className="mt-2 text-xs text-slate-500">
-                  This changes the profile display only, not your login
-                  credentials.
+              {error && (
+                <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {error}
                 </p>
-              </div>
+              )}
 
               <div className="flex flex-wrap gap-3">
-                <button type="submit" className={buttonStyle}>
-                  Save Changes
+                <button type="submit" disabled={saving} className={`${buttonStyle} disabled:opacity-60`}>
+                  {saving ? "Saving..." : "Save Changes"}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setName(profile.name);
-                    setEmail(profile.email);
                     setEditing(false);
                     setMessage("");
                   }}
@@ -181,7 +175,6 @@ function Profile() {
                 type="button"
                 onClick={() => {
                   setName(profile.name);
-                  setEmail(profile.email);
                   setEditing(true);
                   setMessage("");
                 }}
@@ -196,14 +189,13 @@ function Profile() {
         <section className="mt-6 rounded-2xl border border-emerald-900/10 bg-white p-6">
           <h2 className="font-bold text-slate-900">Account security</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Keep your login credentials private. Password changes should be
-            handled through a secure backend password-change feature.
+            Use a password you do not use anywhere else, and never share it.
           </p>
           <Link
-            to="/forgot-password"
+            to="/settings"
             className="mt-4 inline-block font-semibold text-[#087F5B] hover:underline"
           >
-            Go to password recovery →
+            Change your password →
           </Link>
         </section>
       </div>

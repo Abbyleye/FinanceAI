@@ -16,11 +16,12 @@ from sqlalchemy.orm import Session, aliased
 load_dotenv()
 
 from ai_service import NOT_SPENDING, generate_spending_insights
-from auth import router as auth_router
+from auth import router as auth_router, user_response
 from bank_alerts import read_bank_alert
 from database import Base, SessionLocal, engine
 from models import AdminAuditLog, Expense, User, UserFinances
-from security import verify_access_token
+from password_reset import set_new_password
+from security import verify_access_token, verify_password
 from statements import MAX_FILE_BYTES, read_statement
 
 
@@ -560,6 +561,66 @@ def create_expense(
             status_code=500,
             detail="Could not save the expense.",
         ) from error
+
+
+class ProfileUpdate(BaseModel):
+    full_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Full name cannot be blank.")
+
+        return value
+
+
+@app.patch("/me")
+def update_profile(
+    profile: ProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    current_user.full_name = profile.full_name
+    db.commit()
+    db.refresh(current_user)
+
+    return user_response(current_user)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@app.post("/me/password")
+def change_password(
+    change: PasswordChange,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # 400, not 401: the user is logged in, only this password is wrong.
+    if not verify_password(
+        change.current_password,
+        current_user.password_hash,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Your current password is not correct.",
+        )
+
+    if change.new_password == change.current_password:
+        raise HTTPException(
+            status_code=400,
+            detail="Please choose a password different from your current one.",
+        )
+
+    set_new_password(db, current_user, change.new_password)
+    db.commit()
+
+    return {"message": "Your password has been changed."}
 
 
 class FinancesUpdate(BaseModel):

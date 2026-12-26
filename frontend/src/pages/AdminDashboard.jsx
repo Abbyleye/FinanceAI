@@ -762,17 +762,6 @@ const [updatingUserId, setUpdatingUserId] = useState(null);
           </div>
         </section>
       )}
-
-      <section className="rounded-2xl border border-emerald-900/10 bg-gradient-to-br from-emerald-50 to-white p-6">
-        <h2 className="font-bold text-slate-900">
-          Platform Administration
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Account activation, deactivation, administrator access, and audit
-          logging are now available. Additional security monitoring features
-          will be introduced in future development stages.
-        </p>
-      </section>
     </div>
   );
 }
