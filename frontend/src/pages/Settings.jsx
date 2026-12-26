@@ -14,6 +14,7 @@ function Settings() {
   const navigate = useNavigate();
 
   const [budget, setBudget] = useState("");
+  const [budgetIsSet, setBudgetIsSet] = useState(false);
 
   const [currency, setCurrency] = useState(
     () => localStorage.getItem("financeai_currency") || "NGN"
@@ -56,7 +57,12 @@ function Settings() {
 
   useEffect(() => {
     loadFinances(apiFetch)
-      .then((finances) => setBudget(String(finances.budget)))
+      .then((finances) => {
+        if (finances.budget !== null) {
+          setBudget(String(finances.budget));
+          setBudgetIsSet(true);
+        }
+      })
       .catch(() => setMessage("FinanceAI could not load your budget. Please reload the page."));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -64,13 +70,19 @@ function Settings() {
   async function handleSave(event) {
     event.preventDefault();
 
-    if (budget.trim() === "" || !Number.isFinite(Number(budget)) || Number(budget) < 0) {
+    // Other settings can be saved before a budget is set.
+    const skipBudget = budget.trim() === "" && !budgetIsSet;
+
+    if (!skipBudget && (budget.trim() === "" || !Number.isFinite(Number(budget)) || Number(budget) < 0)) {
       setMessage("Please enter a valid monthly budget.");
       return;
     }
 
     try {
-      await saveFinances(apiFetch, { monthly_budget: Number(budget) });
+      if (!skipBudget) {
+        await saveFinances(apiFetch, { monthly_budget: Number(budget) });
+        setBudgetIsSet(true);
+      }
     } catch {
       setMessage("FinanceAI could not save your settings. Please try again.");
       return;
@@ -149,8 +161,8 @@ function Settings() {
               step="any"
               value={budget}
               onChange={(event) => setBudget(event.target.value)}
+              placeholder="Not set yet"
               className={inputStyle}
-              required
             />
 
             <label

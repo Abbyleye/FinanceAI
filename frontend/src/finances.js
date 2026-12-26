@@ -1,9 +1,6 @@
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
-// Shown until a user sets their own figures.
-const DEFAULT_BUDGET = 100000;
-const DEFAULT_BALANCE = 250000;
-
+// A figure is null until the user sets it.
 async function readFinances(response, errorMessage) {
   if (!response.ok) {
     throw new Error(errorMessage);
@@ -12,8 +9,8 @@ async function readFinances(response, errorMessage) {
   const data = await response.json();
 
   return {
-    budget: data.monthly_budget ?? DEFAULT_BUDGET,
-    balance: data.available_balance ?? DEFAULT_BALANCE,
+    budget: data.monthly_budget,
+    balance: data.available_balance,
   };
 }
 

@@ -127,11 +127,12 @@ function Dashboard({ view = "dashboard" }) {
   // "loading", "ready" or "failed". Figures are shown only when ready.
   const [financesStatus, setFinancesStatus] = useState("loading");
 
-  const [balance, setBalance] = useState(0);
+  // These stay null until the user sets them.
+  const [balance, setBalance] = useState(null);
 
   const [editingBalance, setEditingBalance] = useState(false);
 
-  const [monthlyBudget, setMonthlyBudget] = useState(0);
+  const [monthlyBudget, setMonthlyBudget] = useState(null);
 
   const [budgetInput, setBudgetInput] = useState("");
 
@@ -264,7 +265,9 @@ function Dashboard({ view = "dashboard" }) {
 
       const response = await apiFetch(
 
-        `${API_URL}/ai/insights?budget=${encodeURIComponent(budgetToUse)}`
+        budgetToUse === null
+          ? `${API_URL}/ai/insights`
+          : `${API_URL}/ai/insights?budget=${encodeURIComponent(budgetToUse)}`
 
       );
 
@@ -382,12 +385,14 @@ function Dashboard({ view = "dashboard" }) {
 
   }, 0);
 
-  const budgetRemaining =
-    financesStatus === "ready" ? monthlyBudget - monthlySpending : 0;
+  const budgetIsSet = monthlyBudget !== null;
+
+  const budgetRemaining = budgetIsSet ? monthlyBudget - monthlySpending : 0;
 
   const financesMoney = (value) => {
     if (financesStatus === "loading") return "Loading...";
     if (financesStatus === "failed") return "Unavailable";
+    if (value === null) return "Not set yet";
     return money(value);
   };
 
@@ -885,7 +890,7 @@ function Dashboard({ view = "dashboard" }) {
 
                     name="balanceAmount"
 
-                    defaultValue={balance}
+                    defaultValue={balance ?? ""}
 
                     min="0"
 
@@ -936,8 +941,9 @@ function Dashboard({ view = "dashboard" }) {
                   className="mt-4 rounded-lg bg-white/15 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
 
                 >
-
-                  Edit Balance
+                  {financesStatus === "ready" && balance === null
+                    ? "Add Your Balance"
+                    : "Edit Balance"}
 
                 </button>
 
@@ -1027,7 +1033,7 @@ function Dashboard({ view = "dashboard" }) {
 
               <h3 className={`mt-6 break-words text-2xl font-extrabold ${budgetRemaining < 0 ? "text-red-600" : "text-[#087F5B]"}`}>
 
-                {financesMoney(budgetRemaining)}
+                {financesMoney(budgetIsSet ? budgetRemaining : null)}
 
               </h3>
 
@@ -1056,7 +1062,9 @@ function Dashboard({ view = "dashboard" }) {
 
               <p className="mt-2 text-sm text-slate-500">
 
-                Your current budget is {financesMoney(monthlyBudget)}
+                {financesStatus === "ready" && !budgetIsSet
+                  ? "Set a budget to see how much you have left each month."
+                  : `Your current budget is ${financesMoney(monthlyBudget)}`}
 
               </p>
 
@@ -1068,7 +1076,7 @@ function Dashboard({ view = "dashboard" }) {
 
               onClick={() => {
 
-                setBudgetInput(String(monthlyBudget));
+                setBudgetInput(budgetIsSet ? String(monthlyBudget) : "");
 
                 setShowBudgetForm(!showBudgetForm);
 
@@ -1092,7 +1100,7 @@ function Dashboard({ view = "dashboard" }) {
 
               <span className={`font-semibold ${budgetRemaining < 0 ? "text-red-600" : "text-[#087F5B]"}`}>
 
-                {financesStatus !== "ready"
+                {!budgetIsSet
                   ? "—"
                   : monthlyBudget > 0
                   ? `${Math.round(budgetUsed)}%`
