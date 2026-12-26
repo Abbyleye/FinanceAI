@@ -13,7 +13,7 @@ def run_tests():
             "name": "October groceries",
             "amount": 5000,
             "category": "Food",
-            "date": "2026-10-15",
+            "date": "2026-10-02",
         },
         {
             "name": "November groceries",

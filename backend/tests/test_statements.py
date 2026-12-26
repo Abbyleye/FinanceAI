@@ -95,12 +95,14 @@ def test_move_between_own_accounts_is_skipped_by_time_and_amount():
 
 
 @pytest.mark.parametrize("description,name,category", [
-    ("Transfer to POS Transfer - MUSA ALI | Moniepoint | 5000000000", "POS - MUSA ALI", None),
-    ("Transfer to POS Transfer-MUSA ALI | OPay | 5000000000", "POS - MUSA ALI", None),
+    ("Transfer to POS Transfer - MUSA ALI | Moniepoint | 5000000000", "POS - MUSA ALI", "Cash Withdrawal"),
+    ("Transfer to POS Transfer-MUSA ALI | OPay | 5000000000", "POS - MUSA ALI", "Cash Withdrawal"),
     ("Transfer to Zed Store - ZED STORE | OPay | 5000000000", "Zed Store", None),
     ("Transfer to NEW HOPE CHRISTIAN CENTRE | OPay | 5000000000", "NEW HOPE CHRISTIAN CENTRE", "Giving"),
     ("Transfer to ZED MALL , Lagos - ZED SUPERMARKE | OPay | 5000000000", "ZED MALL , Lagos - ZED SUPERMARKE", "Food"),
     ("Targets Deposit ", "Targets Deposit", "Savings"),
+    ("Stamp Duty", "Stamp Duty", "Bank Charges"),
+    ("Transfer to ZED COOPERATIVE | OPay | 5000000000", "ZED COOPERATIVE", "Loans & Cooperative"),
 ])
 def test_names_and_categories(description, name, category):
     content = workbook([HEAD, line("20 Dec 2026 10:00:00", description, "10.00")])
@@ -220,7 +222,8 @@ def test_own_transfer_status_and_newest_expense_first(client):
     headers = signed_in(client)
     extra = [line("21 Dec 2026 08:00:00", "Transfer to ADA OBI | GTBank | 0100000000", "50.00")]
     payments = read(client, headers, opay(extra=extra)).json()["payments"]
-    assert [p["name"] for p in payments if p["status"] == "own_account"] == ["ADA OBI"]
+    own = [p for p in payments if p["status"] == "own_account"]
+    assert [(p["name"], p["category"]) for p in own] == [("ADA OBI", "Not spending")]
 
     client.post("/expenses/import", headers=headers, json=to_import(payments))
     days = [e["date"] for e in client.get("/expenses", headers=headers).json()]
@@ -229,3 +232,13 @@ def test_own_transfer_status_and_newest_expense_first(client):
 
 def test_large_file_is_refused(client):
     assert read(client, signed_in(client), b"x" * (5 * 1024 * 1024 + 1)).status_code == 413
+
+
+def test_own_transfer_is_not_asked_about_again_once_categorised(client):
+    headers = signed_in(client)
+    client.post("/expenses", headers=headers, json={
+        "name": "Ada Obi", "amount": 9, "category": "Business", "date": "2026-12-01",
+    })
+    extra = [line("21 Dec 2026 08:00:00", "Transfer to ADA OBI | GTBank | 0100000000", "50.00")]
+    payment = read(client, headers, opay(extra=extra)).json()["payments"][-1]
+    assert (payment["status"], payment["category"]) == ("new", "Business")

@@ -1,4 +1,5 @@
 
+import calendar
 import os
 from collections import defaultdict
 from datetime import date
@@ -11,6 +12,14 @@ FALLBACK_MODEL = "gemini-3.6-flash"
 UNUSUAL_INCREASE_PERCENT = 30.0
 UNUSUAL_INCREASE_MIN_AMOUNT = 1000.0
 
+# Money the user still has, so it is never counted as spending.
+SAVINGS = "Savings"
+NOT_SPENDING = "Not spending"
+
+# Records must reach back to the first week of last month before the two
+# months are compared. Otherwise a part month looks like low spending.
+FIRST_WEEK = 7
+
 
 def calculate_spending_patterns(
     expenses: list[dict],
@@ -21,12 +30,40 @@ def calculate_spending_patterns(
 
     today = today or date.today()
 
+    saved_this_month = sum(
+        float(expense["amount"])
+        for expense in expenses
+        if expense.get("category") == SAVINGS
+        and str(expense["date"])[:7] == today.isoformat()[:7]
+    )
+
+    # Every record shows when tracking began, even if it is not spending.
+    first_record = min(
+        (date.fromisoformat(str(expense["date"])) for expense in expenses),
+        default=today,
+    )
+
+    expenses = [
+        expense
+        for expense in expenses
+        if expense.get("category") not in (SAVINGS, NOT_SPENDING)
+    ]
+
     if today.month == 1:
         previous_month = 12
         previous_year = today.year - 1
     else:
         previous_month = today.month - 1
         previous_year = today.year
+
+    comparison_available = first_record <= date(
+        previous_year, previous_month, FIRST_WEEK
+    )
+
+    # Compare the same days: 1-26 December with 1-26 November. On the last
+    # day of this month, include the whole of last month.
+    month_is_over = today.day == calendar.monthrange(today.year, today.month)[1]
+    last_compared_day = 31 if month_is_over else today.day
 
     category_totals = defaultdict(float)
     current_category_totals = defaultdict(float)
@@ -52,6 +89,7 @@ def calculate_spending_patterns(
         elif (
             expense_date.month == previous_month
             and expense_date.year == previous_year
+            and expense_date.day <= last_compared_day
         ):
             previous_month_total += amount
             previous_category_totals[category] += amount
@@ -86,7 +124,7 @@ def calculate_spending_patterns(
 
     monthly_change = None
 
-    if previous_month_total > 0:
+    if comparison_available and previous_month_total > 0:
         difference = current_month_total - previous_month_total
 
         monthly_change = {
@@ -109,7 +147,7 @@ def calculate_spending_patterns(
     all_monthly_categories = (
         set(current_category_totals)
         | set(previous_category_totals)
-    )
+    ) if comparison_available else set()
 
     for category in sorted(all_monthly_categories):
         current_amount = current_category_totals[category]
@@ -179,7 +217,11 @@ def calculate_spending_patterns(
         "category_distribution": category_distribution,
         "highest_category": highest_category,
         "current_month_total": round(current_month_total, 2),
-        "previous_month_total": round(previous_month_total, 2),
+        "comparison_available": comparison_available,
+        "previous_month_same_days_total": (
+            round(previous_month_total, 2) if comparison_available else None
+        ),
+        "saved_this_month": round(saved_this_month, 2),
         "monthly_change": monthly_change,
         "category_changes": category_changes,
         "unusual_spending": unusual_spending,
@@ -223,9 +265,16 @@ def _local_insights(patterns: dict) -> str:
     lines.append(
         f"This month: ₦{patterns['current_month_total']:,.2f}."
     )
-    lines.append(
-        f"Previous month: ₦{patterns['previous_month_total']:,.2f}."
-    )
+    if patterns["comparison_available"]:
+        lines.append(
+            f"Same days last month: "
+            f"₦{patterns['previous_month_same_days_total']:,.2f}."
+        )
+    if patterns["saved_this_month"] > 0:
+        lines.append(
+            f"Saved this month: ₦{patterns['saved_this_month']:,.2f}. "
+            "Savings are not counted as spending."
+        )
 
     change = patterns["monthly_change"]
 
@@ -236,12 +285,13 @@ def _local_insights(patterns: dict) -> str:
             lines.append(
                 f"Your spending has {change['direction']}d by "
                 f"{change['percentage']:.1f}% "
-                f"(₦{change['amount']:,.2f}) compared with last month."
+                f"(₦{change['amount']:,.2f}) compared with the same "
+                "days last month."
             )
     else:
         lines.append(
-            "There is not enough previous-month spending data "
-            "to calculate a percentage change."
+            "Your records do not cover enough of last month "
+            "for a fair comparison yet."
         )
 
     # Explain category-level changes.
@@ -389,7 +439,7 @@ def generate_spending_insights(
     patterns = calculate_spending_patterns(expenses, budget)
     local_summary = _local_insights(patterns)
 
-    if not expenses:
+    if patterns["expense_count"] == 0:
         return local_summary
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -406,20 +456,24 @@ All amounts are Nigerian naira (NGN).
 Verified data:
 {patterns}
 
-Provide:
-1. A concise spending summary.
-2. The highest-spending category.
-3. Category distribution.
-4. Current-month versus previous-month comparison.
-5. Category-level spending changes.
-6. Any unusual spending increases identified by the supplied rule.
-7. Three practical, personalised suggestions.
+Provide, in under 200 words:
+1. A short summary of this month: spending, budget and savings.
+2. The one or two things most worth knowing.
+3. Any unusual spending increases identified by the supplied rule.
+4. Three practical, personalised suggestions.
+
+Do not list every category. The page already shows them.
 
 Rules:
 - Use only the supplied figures.
 - Never invent transactions, income, or financial facts.
 - Do not change the supplied calculations.
-- Do not claim a monthly increase or decrease if no comparison exists.
+- If comparison_available is false, do not compare this month with last
+  month. Say the records do not go back far enough yet.
+- Comparisons cover the same days of each month, not whole months.
+- Savings are not spending. Mention them separately.
+- If "Others" is a large share, suggest using Sort Payments on the
+  Expenses page to give those payments a category.
 - Do not call a category increase unusual unless the supplied
   unusual_spending data identifies it.
 - Explain that an unusual increase is a prompt to review spending,

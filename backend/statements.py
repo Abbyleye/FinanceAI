@@ -278,7 +278,8 @@ def read_statement(content: bytes, today: date | None = None) -> dict:
             "name": name,
             "amount": row["debit"],
             "date": row["day"].isoformat(),
-            "category": suggest_category(name),
+            # A transfer to a POS agent is how many people withdraw cash.
+            "category": "Cash Withdrawal" if name.startswith("POS - ") else suggest_category(name),
             "refunded": row.get("refunded", False),
             "own_name": row["own_name"],
             "source_key": hashlib.sha256(f"{identity}|{seen[identity]}".encode()).hexdigest(),

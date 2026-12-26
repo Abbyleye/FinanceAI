@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, aliased
 
 load_dotenv()
 
-from ai_service import generate_spending_insights
+from ai_service import NOT_SPENDING, generate_spending_insights
 from auth import router as auth_router
 from bank_alerts import read_bank_alert
 from database import Base, SessionLocal, engine
@@ -693,11 +693,8 @@ def read_uploaded_statement(
     )
 
     for payment in statement["payments"]:
-        payment["category"] = (
-            usual_category.get(payment["name"].lower())
-            or payment["category"]
-            or "Others"
-        )
+        chosen_before = usual_category.get(payment["name"].lower())
+        payment["category"] = chosen_before or payment["category"] or "Others"
 
         same = (payment["date"], round(payment["amount"], 2))
         refunded = payment.pop("refunded")
@@ -710,12 +707,50 @@ def read_uploaded_statement(
         elif other[same] > 0:
             other[same] -= 1
             payment["status"] = "possible_duplicate"
-        elif own_name:
+        elif own_name and not chosen_before:
             payment["status"] = "own_account"
+            payment["category"] = NOT_SPENDING
         else:
             payment["status"] = "new"
 
     return statement
+
+
+class CategoryChange(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    category: str = Field(min_length=1, max_length=50)
+
+
+@app.patch("/expenses/category")
+def change_category_by_name(
+    change: CategoryChange,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Give every expense with this name the same category."""
+
+    name = change.name.strip().lower()
+
+    matching = [
+        expense
+        for expense in db.query(Expense).filter(
+            Expense.user_id == current_user.id
+        )
+        if expense.name.strip().lower() == name
+    ]
+
+    if not matching:
+        raise HTTPException(
+            status_code=404,
+            detail="No expenses have this name.",
+        )
+
+    for expense in matching:
+        expense.category = change.category.strip() or "Others"
+
+    db.commit()
+
+    return {"updated": len(matching)}
 
 
 class StatementExpense(ExpenseCreate):

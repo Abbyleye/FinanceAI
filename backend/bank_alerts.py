@@ -49,7 +49,9 @@ MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
 
 # Checked in order. Category names must match frontend/src/categories.js.
 CATEGORY_WORDS = [
-    ("Others", ["charge", "charges", "stamp duty", "vat", "maintenance fee"]),
+    ("Bank Charges", ["charge", "charges", "stamp duty", "vat", "maintenance fee", "transfer fee"]),
+    ("Loans & Cooperative", ["loan", "loans", "cooperative", "repayment"]),
+    ("Cash Withdrawal", ["atm", "cash withdrawal"]),
     ("Airtime", ["airtime", "data", "recharge", "vtu", "mtn", "airtel", "glo", "9mobile"]),
     ("Transport", ["uber", "bolt", "indrive", "fuel", "petrol", "filling station", "transport", "bus", "taxi", "toll"]),
     ("Entertainment", ["netflix", "spotify", "dstv", "gotv", "showmax", "startimes", "cinema", "cinemas"]),

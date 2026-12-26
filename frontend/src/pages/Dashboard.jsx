@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 
 import BankAlertReader from "../components/BankAlertReader";
-import { expenseCategories } from "../categories";
+import { SAVINGS, countsAsSpending, expenseCategories } from "../categories";
 import { loadFinances, saveFinances } from "../finances";
 
 import {
@@ -34,6 +34,8 @@ const chartColors = [
   "#7C3AED", "#64748B", "#2563EB", "#9333EA", "#DC2626",
 
   "#0891B2", "#CA8A04", "#4F46E5",
+
+  "#BE185D", "#0F766E", "#B45309", "#475569", "#15803D", "#94A3B8",
 
 ];
 
@@ -327,35 +329,29 @@ function Dashboard({ view = "dashboard" }) {
 
     })}`;
 
-  const totalExpenses = expenses.reduce(
+  const spending = expenses.filter(countsAsSpending);
 
-    (total, expense) => total + Number(expense.amount || 0),
-
-    0
-
-  );
-
-  const monthlySpending = expenses.reduce((total, expense) => {
-
-    if (!expense.date) return total;
-
+  const isThisMonth = (expense) => {
     const expenseDate = new Date(`${expense.date}T12:00:00`);
 
-    if (
-
+    return (
       expenseDate.getMonth() === now.getMonth() &&
-
       expenseDate.getFullYear() === now.getFullYear()
+    );
+  };
 
-    ) {
+  const addAmounts = (list) =>
+    list.reduce((total, expense) => total + Number(expense.amount || 0), 0);
 
-      return total + Number(expense.amount || 0);
+  const totalExpenses = addAmounts(spending);
+  const monthlySpending = addAmounts(spending.filter(isThisMonth));
+  const savedThisMonth = addAmounts(
+    expenses.filter((expense) => expense.category === SAVINGS && isThisMonth(expense))
+  );
 
-    }
-
-    return total;
-
-  }, 0);
+  const unsortedCount = expenses.filter(
+    (expense) => (expense.category || "Others") === "Others"
+  ).length;
 
   const budgetIsSet = monthlyBudget !== null;
 
@@ -368,7 +364,7 @@ function Dashboard({ view = "dashboard" }) {
     return money(value);
   };
 
-  const categorySpending = expenses.reduce((result, expense) => {
+  const categorySpending = spending.reduce((result, expense) => {
 
     const expenseCategory = expense.category || "Others";
 
@@ -380,11 +376,10 @@ function Dashboard({ view = "dashboard" }) {
 
   }, {});
 
-  const categoryChartData = Object.entries(categorySpending).map(
-
-    ([name, value]) => ({ name, value })
-
-  );
+  // Biggest category first.
+  const categoryChartData = Object.entries(categorySpending)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
 
   const filteredExpenses = expenses.filter((expense) => {
 
@@ -812,7 +807,7 @@ function Dashboard({ view = "dashboard" }) {
         {/* Summary cards */}
 
         {view === "dashboard" && (
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
 
           <div className="relative overflow-hidden rounded-2xl border border-emerald-800/15 bg-gradient-to-br from-[#087F5B] via-[#087F5B] to-[#065F46] p-6 text-white shadow-lg shadow-emerald-950/10">
 
@@ -986,6 +981,22 @@ function Dashboard({ view = "dashboard" }) {
           </div>
 
           <div className={`${cardStyle} relative overflow-hidden`}>
+            <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-teal-100 blur-2xl" />
+            <div className="relative">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-slate-600">Saved This Month</p>
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-xl text-[#087F5B]">
+                  ＋
+                </span>
+              </div>
+              <h3 className="mt-6 break-words text-2xl font-extrabold text-[#087F5B]">
+                {money(savedThisMonth)}
+              </h3>
+              <p className="mt-2 text-xs text-slate-500">Not counted as spending</p>
+            </div>
+          </div>
+
+          <div className={`${cardStyle} relative overflow-hidden`}>
 
             <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-emerald-100 blur-2xl" />
 
@@ -1005,7 +1016,9 @@ function Dashboard({ view = "dashboard" }) {
 
               <h3 className={`mt-6 break-words text-2xl font-extrabold ${budgetRemaining < 0 ? "text-red-600" : "text-[#087F5B]"}`}>
 
-                {financesMoney(budgetIsSet ? budgetRemaining : null)}
+                {budgetRemaining < 0
+                  ? `Over by ${money(Math.abs(budgetRemaining))}`
+                  : financesMoney(budgetIsSet ? budgetRemaining : null)}
 
               </h3>
 
@@ -1187,6 +1200,22 @@ function Dashboard({ view = "dashboard" }) {
 
           </p>
 
+          {unsortedCount > 0 && (
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              <p>
+                {unsortedCount} {unsortedCount === 1 ? "payment is" : "payments are"} in
+                Others. Give them a category for more useful insights.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate("/sort")}
+                className="font-bold underline"
+              >
+                Sort Payments
+              </button>
+            </div>
+          )}
+
           {/* Gemini AI spending insights */}
 
           <div className="mt-6 rounded-2xl border border-emerald-900/10 bg-gradient-to-br from-[#F0FDF4] to-[#FAF9F4] p-5 sm:p-6">
@@ -1355,7 +1384,7 @@ function Dashboard({ view = "dashboard" }) {
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 
-              {Object.entries(categorySpending).map(([categoryName, categoryAmount]) => {
+              {categoryChartData.map(({ name: categoryName, value: categoryAmount }) => {
 
                 const color = getCategoryColor(categoryName);
 
@@ -1405,7 +1434,7 @@ function Dashboard({ view = "dashboard" }) {
 
                 <PieChart>
 
-                  <Pie data={categoryChartData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} paddingAngle={3} label>
+                  <Pie data={categoryChartData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} paddingAngle={3} label={({ percent }) => (percent >= 0.04 ? `${Math.round(percent * 100)}%` : "")} labelLine={false}>
 
                     {categoryChartData.map((entry) => (
 
@@ -1491,6 +1520,16 @@ function Dashboard({ view = "dashboard" }) {
                   className={secondaryButtonStyle}
                 >
                   Upload Statement
+                </button>
+              )}
+
+              {!showExpenseForm && expenses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/sort")}
+                  className={secondaryButtonStyle}
+                >
+                  Sort Payments
                 </button>
               )}
 

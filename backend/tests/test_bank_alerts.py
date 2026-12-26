@@ -33,7 +33,7 @@ DEBITS = {
         700, DAY, "IKEDC ELECTRICITY", "Utilities"),
     "small bank charge": (
         "Acct: ******1234 Amt: NGN80.00 DR Desc: USSD NIP RECOVERY CHARGE Avail Bal: NGN900.00",
-        80, None, "USSD NIP RECOVERY CHARGE", "Others"),
+        80, None, "USSD NIP RECOVERY CHARGE", "Bank Charges"),
     "app sentence": (
         "You just sent ₦4,000.00 to ADA OBI on 20th Dec, 2026. Your new balance is ₦1,234.00.",
         4000, DAY, "ADA OBI", None),

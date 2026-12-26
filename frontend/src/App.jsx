@@ -10,6 +10,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
+import SortPayments from "./pages/SortPayments";
 import StatementUpload from "./pages/StatementUpload";
 import Demo from "./pages/Demo";
 import PWAUpdatePrompt from "./PWAUpdatePrompt";
@@ -61,6 +62,16 @@ function App() {
           }
         />
 
+        <Route
+          path="/sort"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout>
+                <SortPayments />
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/statement"
           element={
