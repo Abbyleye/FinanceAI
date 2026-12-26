@@ -58,10 +58,10 @@ def test_opay_statement_counts_each_payment_once():
     result = read_statement(opay(), TODAY)
 
     assert [(p["date"], p["name"], p["amount"], p["category"]) for p in result["payments"]] == [
-        ("2026-12-20", "Transfer to JOHN MUSA", 5000, None),
+        ("2026-12-20", "JOHN MUSA", 5000, None),
         ("2026-12-19", "Airtime - MTN", 100, "Airtime"),
         ("2026-12-19", "Airtime - MTN", 100, "Airtime"),
-        ("2026-12-18", "Transfer to ZED FOODS , Lagos - Shop", 1500, "Food"),
+        ("2026-12-18", "ZED FOODS , Lagos - Shop", 1500, "Food"),
     ]
     assert result["own_transfers_skipped"] == 1
     assert result["totals_agree"] is True
@@ -92,6 +92,29 @@ def test_move_between_own_accounts_is_skipped_by_time_and_amount():
         read_statement(workbook([["nothing"]]), TODAY)
     result = read_statement(workbook(first, second), TODAY)
     assert result["payments"] == [] and result["own_transfers_skipped"] == 1
+
+
+@pytest.mark.parametrize("description,name,category", [
+    ("Transfer to POS Transfer - MUSA ALI | Moniepoint | 5000000000", "POS - MUSA ALI", None),
+    ("Transfer to POS Transfer-MUSA ALI | OPay | 5000000000", "POS - MUSA ALI", None),
+    ("Transfer to Zed Store - ZED STORE | OPay | 5000000000", "Zed Store", None),
+    ("Transfer to NEW HOPE CHRISTIAN CENTRE | OPay | 5000000000", "NEW HOPE CHRISTIAN CENTRE", "Giving"),
+    ("Transfer to ZED MALL , Lagos - ZED SUPERMARKE | OPay | 5000000000", "ZED MALL , Lagos - ZED SUPERMARKE", "Food"),
+    ("Targets Deposit ", "Targets Deposit", "Savings"),
+])
+def test_names_and_categories(description, name, category):
+    content = workbook([HEAD, line("20 Dec 2026 10:00:00", description, "10.00")])
+    payment = read_statement(content, TODAY)["payments"][0]
+    assert (payment["name"], payment["category"]) == (name, category)
+
+
+def test_transfer_to_own_name_is_marked():
+    extra = [
+        line("16 Dec 2026 08:00:00", "Transfer to OBI ADA CHI | GTBank | 0100000000", "50.00"),
+        line("16 Dec 2026 08:05:00", "Transfer to ADA BELLO | GTBank | 0100000000", "50.00"),
+    ]
+    payments = read_statement(opay(total="₦6,800.00", extra=extra), TODAY)["payments"]
+    assert [p["name"] for p in payments if p["own_name"]] == ["OBI ADA CHI"]
 
 
 def test_other_bank_layouts():
@@ -191,6 +214,17 @@ def test_import_is_all_or_nothing(client):
     body["expenses"][-1]["amount"] = -1
     assert client.post("/expenses/import", headers=headers, json=body).status_code == 422
     assert client.get("/expenses", headers=headers).json() == []
+
+
+def test_own_transfer_status_and_newest_expense_first(client):
+    headers = signed_in(client)
+    extra = [line("21 Dec 2026 08:00:00", "Transfer to ADA OBI | GTBank | 0100000000", "50.00")]
+    payments = read(client, headers, opay(extra=extra)).json()["payments"]
+    assert [p["name"] for p in payments if p["status"] == "own_account"] == ["ADA OBI"]
+
+    client.post("/expenses/import", headers=headers, json=to_import(payments))
+    days = [e["date"] for e in client.get("/expenses", headers=headers).json()]
+    assert days == sorted(days, reverse=True)
 
 
 def test_large_file_is_refused(client):

@@ -700,18 +700,20 @@ def read_uploaded_statement(
         )
 
         same = (payment["date"], round(payment["amount"], 2))
+        refunded = payment.pop("refunded")
+        own_name = payment.pop("own_name")
 
         if payment["source_key"] in imported:
             payment["status"] = "already_added"
-        elif payment.pop("refunded"):
+        elif refunded:
             payment["status"] = "refunded"
         elif other[same] > 0:
             other[same] -= 1
             payment["status"] = "possible_duplicate"
+        elif own_name:
+            payment["status"] = "own_account"
         else:
             payment["status"] = "new"
-
-        payment.pop("refunded", None)
 
     return statement
 
@@ -770,7 +772,7 @@ def list_expenses(
     expenses = (
         db.query(Expense)
         .filter(Expense.user_id == current_user.id)
-        .order_by(Expense.id.desc())
+        .order_by(Expense.date.desc(), Expense.id.desc())
         .all()
     )
 

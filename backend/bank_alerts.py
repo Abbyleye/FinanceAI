@@ -57,11 +57,11 @@ CATEGORY_WORDS = [
     ("Healthcare", ["pharmacy", "hospital", "clinic", "medical", "laboratory", "health"]),
     ("Education", ["school", "tuition", "university", "waec", "jamb", "course"]),
     ("Housing", ["rent", "landlord", "caution fee"]),
-    ("Giving", ["tithe", "offering", "church", "mosque", "donation", "charity"]),
+    ("Giving", ["tithe", "offering", "church", "chapel", "christian centre", "christian center", "ministry", "ministries", "mosque", "donation", "charity"]),
     ("Personal Care", ["salon", "barber", "barbing", "spa", "cosmetics"]),
     ("Clothing", ["clothing", "boutique", "fashion", "shoes"]),
-    ("Savings", ["savings", "piggyvest", "cowrywise"]),
-    ("Food", ["food", "foods", "foodstuff", "restaurant", "eatery", "kitchen", "bakery", "shoprite", "supermarket", "groceries", "chicken", "lunch"]),
+    ("Savings", ["savings", "targets deposit", "piggyvest", "cowrywise"]),
+    ("Food", ["food", "foods", "foodstuff", "restaurant", "eatery", "kitchen", "bakery", "shoprite", "supermarket", "supermarke", "groceries", "chicken", "lunch"]),
 ]
 
 

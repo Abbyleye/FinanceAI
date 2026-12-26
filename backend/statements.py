@@ -111,13 +111,28 @@ def _name(description: str) -> str:
     """Make "Transfer to ADA OBI | OPay | 8030000000" readable."""
     parts = [_clean_name(part) for part in description.split("|")]
     parts = [part for part in parts if part]
-    if parts and parts[0].lower().startswith("transfer to"):
-        parts = parts[:1]
-    return " - ".join(parts)[:100].strip() or "Bank payment"
+
+    if parts and parts[0].lower().startswith("transfer to "):
+        # Keep only who was paid, without their bank.
+        name = parts[0][len("transfer to "):].strip()
+        name = re.sub(r"^POS Transfer\s*-\s*", "POS - ", name, flags=re.IGNORECASE)
+        parts = re.split(r"\s+-\s+", name)
+
+    # Some banks repeat the same shop name.
+    unique: dict[str, str] = {}
+    for part in parts:
+        unique.setdefault(part.lower(), part)
+
+    return " - ".join(unique.values())[:100].strip() or "Bank payment"
+
+
+def _name_words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z]{3,}", text.lower()))
 
 
 def _read_sheet(sheet, number: int, today: date) -> tuple[list[dict], bool, int]:
     """Return the sheet's rows, whether its total agrees, and unread rows."""
+    owner: set[str] = set()
     sheet.reset_dimensions()
     columns = None
     stated_total = None
@@ -130,6 +145,8 @@ def _read_sheet(sheet, number: int, today: date) -> tuple[list[dict], bool, int]
             for position, value in enumerate(row[:-1]):
                 if _heading(value) == "total debit":
                     stated_total = _money(row[position + 1])
+                if _heading(value) == "account name":
+                    owner = _name_words(str(row[position + 1] or ""))
             columns = _find_columns(row)
             continue
 
@@ -155,11 +172,16 @@ def _read_sheet(sheet, number: int, today: date) -> tuple[list[dict], bool, int]
             unread += 1 if debit else 0
             continue
 
+        description = str(cell("description") or "").strip()
+
         rows.append({
             "sheet": number,
+            # Two names in common with the account owner suggests a
+            # transfer to their own account at another bank.
+            "own_name": len(owner & _name_words(description)) >= 2,
             "day": day,
             "exact": exact,
-            "description": str(cell("description") or "").strip(),
+            "description": description,
             "debit": debit,
             "credit": credit,
             "reference": str(cell("reference") or "").strip(),
@@ -258,6 +280,7 @@ def read_statement(content: bytes, today: date | None = None) -> dict:
             "date": row["day"].isoformat(),
             "category": suggest_category(name),
             "refunded": row.get("refunded", False),
+            "own_name": row["own_name"],
             "source_key": hashlib.sha256(f"{identity}|{seen[identity]}".encode()).hexdigest(),
         })
 

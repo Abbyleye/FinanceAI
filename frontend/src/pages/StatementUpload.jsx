@@ -15,6 +15,7 @@ const buttonStyle =
 const notes = {
   possible_duplicate: "You may already have this expense",
   refunded: "This looks refunded",
+  own_account: "This may be your own account",
 };
 
 function money(value) {
@@ -210,6 +211,9 @@ function StatementUpload() {
                 {statement.own_transfers_skipped} moves between your own accounts
                 were left out, so they are not counted twice.
               </p>
+            )}
+            {payments.some((payment) => !payment.selected) && (
+              <p>Payments that are not ticked will not be added.</p>
             )}
             {payments.length > 0 && (
               <p>Changing a category also changes it for the same name.</p>
