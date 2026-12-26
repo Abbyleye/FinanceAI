@@ -137,3 +137,37 @@ class UserFinances(Base):
     # Empty until the user sets a value.
     monthly_budget = Column(Float, nullable=True)
     available_balance = Column(Float, nullable=True)
+
+
+
+class AlertConnection(Base):
+    """Lets one user's phone send bank alerts, and do nothing else."""
+
+    __tablename__ = "alert_connections"
+
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+
+    # A hash of the phone's key. The real key is shown once, never stored.
+    key_hash = Column(String(64), unique=True, index=True, nullable=False)
+
+    last_received_at = Column(DateTime(timezone=True), nullable=True)
+    last_result = Column(String(20), nullable=True)
+
+
+class PendingAlert(Base):
+    """A payment read from a phone alert, waiting for the user's approval.
+
+    The alert's own wording is never stored.
+    """
+
+    __tablename__ = "pending_alerts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    app_name = Column(String(50), nullable=False)
+    name = Column(String(100), nullable=False)
+    amount = Column(Float, nullable=False)
+    category = Column(String(50), nullable=False)
+    date = Column(Date, nullable=False)
+    is_certain = Column(Boolean, nullable=False)
+    received_at = Column(DateTime(timezone=True), nullable=False)

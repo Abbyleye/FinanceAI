@@ -10,6 +10,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
+import BankAlerts from "./pages/BankAlerts";
 import SortPayments from "./pages/SortPayments";
 import StatementUpload from "./pages/StatementUpload";
 import Demo from "./pages/Demo";
@@ -62,6 +63,16 @@ function App() {
           }
         />
 
+        <Route
+          path="/alerts"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout>
+                <BankAlerts />
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/sort"
           element={

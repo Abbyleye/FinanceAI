@@ -2,13 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { expenseCategories } from "../categories";
+import { money } from "../money";
 import { useApiFetch } from "../useApiFetch";
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
-
-function money(value) {
-  return `₦${Number(value).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
-}
 
 // Put all payments with the same name together, biggest total first.
 function groupByName(expenses) {

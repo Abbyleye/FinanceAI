@@ -116,6 +116,8 @@ function Dashboard({ view = "dashboard" }) {
 
   const [showAlertReader, setShowAlertReader] = useState(false);
 
+  const [alertCount, setAlertCount] = useState(0);
+
   const [expenseToDelete, setExpenseToDelete] = useState(null);
 
   const [expenseName, setExpenseName] = useState("");
@@ -218,6 +220,18 @@ function Dashboard({ view = "dashboard" }) {
     setFinancesStatus("ready");
   }
 
+  async function loadAlertCount() {
+    try {
+      const response = await apiFetch(`${API_URL}/alerts`);
+
+      if (response.ok) {
+        setAlertCount((await response.json()).alerts.length);
+      }
+    } catch {
+      // The page still works without this count.
+    }
+  }
+
   async function loadSavedFinances() {
     try {
       showFinances(await loadFinances(apiFetch));
@@ -302,6 +316,7 @@ function Dashboard({ view = "dashboard" }) {
 
     loadExpenses();
     loadSavedFinances();
+    loadAlertCount();
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
 
@@ -805,6 +820,16 @@ function Dashboard({ view = "dashboard" }) {
         )}
 
         {/* Summary cards */}
+
+        {alertCount > 0 && (view === "dashboard" || view === "expenses") && (
+          <button
+            type="button"
+            onClick={() => navigate("/alerts")}
+            className="mt-6 w-full rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-left text-sm font-semibold text-[#087F5B] transition hover:bg-emerald-100"
+          >
+            {alertCount} {alertCount === 1 ? "bank alert" : "bank alerts"} to review →
+          </button>
+        )}
 
         {view === "dashboard" && (
         <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -1520,6 +1545,16 @@ function Dashboard({ view = "dashboard" }) {
                   className={secondaryButtonStyle}
                 >
                   Upload Statement
+                </button>
+              )}
+
+              {!showExpenseForm && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/alerts")}
+                  className={secondaryButtonStyle}
+                >
+                  Automatic Alerts
                 </button>
               )}
 

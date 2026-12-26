@@ -1,11 +1,13 @@
 
+import hashlib
 import os
+import secrets
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, FiniteFloat, field_validator
@@ -17,12 +19,19 @@ load_dotenv()
 
 from ai_service import NOT_SPENDING, generate_spending_insights
 from auth import router as auth_router, user_response
-from bank_alerts import read_bank_alert
+from bank_alerts import NIGERIA_TIME, read_bank_alert
 from database import Base, SessionLocal, engine
-from models import AdminAuditLog, Expense, User, UserFinances
+from models import (
+    AdminAuditLog,
+    AlertConnection,
+    Expense,
+    PendingAlert,
+    User,
+    UserFinances,
+)
 from password_reset import set_new_password
 from security import verify_access_token, verify_password
-from statements import MAX_FILE_BYTES, read_statement
+from statements import MAX_FILE_BYTES, _name_words, read_statement
 
 
 class AccountStatusUpdate(BaseModel):
@@ -701,6 +710,235 @@ def read_alert(
     return {**suggestion, "possible_duplicate": possible_duplicate}
 
 
+# --------------------------------------------------
+# AUTOMATIC BANK ALERTS
+# --------------------------------------------------
+
+MAX_ALERT_BYTES = 8000
+MAX_PENDING_ALERTS = 300
+
+
+def hash_alert_key(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+async def alert_body(request: Request) -> str:
+    content = bytearray()
+
+    async for chunk in request.stream():
+        content += chunk
+        if len(content) > MAX_ALERT_BYTES:
+            raise HTTPException(status_code=413, detail="This alert is too long.")
+
+    return bytes(content).decode("utf-8", errors="replace").replace("\x00", "")
+
+
+@app.post("/alerts/incoming")
+def receive_alert(
+    x_alert_key: str = Header(default="", max_length=200),
+    text: str = Depends(alert_body),
+    db: Session = Depends(get_db),
+):
+    """Receive one alert from a user's phone.
+
+    The first line is the app's name and the rest is the alert. The key
+    can only add alerts for review. It cannot read or change anything.
+    """
+    connection = (
+        db.query(AlertConnection)
+        .filter(AlertConnection.key_hash == hash_alert_key(x_alert_key))
+        .first()
+    )
+    user = db.get(User, connection.user_id) if connection else None
+
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="This alert key is not valid.")
+
+    now = datetime.now(timezone.utc)
+    app_name, _, message = text.strip().partition("\n")
+
+    try:
+        alert = read_bank_alert(message[:2000])
+        result = {
+            "debit": "added",
+            "unknown": "added",
+            "credit": "money_in",
+            "failed": "failed_payment",
+        }[alert["type"]]
+    except ValueError:
+        result = "not_a_payment"
+
+    waiting = (
+        db.query(func.count(PendingAlert.id))
+        .filter(PendingAlert.user_id == user.id)
+        .scalar()
+    )
+
+    if result == "added" and waiting >= MAX_PENDING_ALERTS:
+        result = "too_many_waiting"
+
+    if result == "added":
+        name = alert["name"] or "Bank payment"
+
+        chosen_before = (
+            db.query(Expense.category)
+            .filter(
+                Expense.user_id == user.id,
+                func.lower(Expense.name) == name.lower(),
+            )
+            .order_by(Expense.id.desc())
+            .limit(1)
+            .scalar()
+        )
+        to_own_account = (
+            len(_name_words(user.full_name) & _name_words(name)) >= 2
+        )
+
+        db.add(
+            PendingAlert(
+                user_id=user.id,
+                app_name=app_name.strip()[:50] or "Bank alert",
+                name=name,
+                amount=alert["amount"],
+                category=(
+                    chosen_before
+                    or (NOT_SPENDING if to_own_account else alert["category"])
+                    or "Others"
+                ),
+                date=(
+                    date.fromisoformat(alert["date"])
+                    if alert["date"]
+                    else now.astimezone(NIGERIA_TIME).date()
+                ),
+                is_certain=alert["type"] == "debit",
+                received_at=now,
+            )
+        )
+
+    connection.last_received_at = now
+    connection.last_result = result
+    db.commit()
+
+    return {"result": result}
+
+
+@app.get("/alerts")
+def list_alerts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    connection = db.get(AlertConnection, current_user.id)
+
+    alerts = (
+        db.query(PendingAlert)
+        .filter(PendingAlert.user_id == current_user.id)
+        .order_by(PendingAlert.id)
+        .all()
+    )
+
+    # Expenses already saved with the same amount and date.
+    saved = Counter(
+        (day, round(amount, 2))
+        for day, amount in db.query(Expense.date, Expense.amount).filter(
+            Expense.user_id == current_user.id,
+            Expense.date.in_({alert.date for alert in alerts}),
+        )
+    )
+
+    response = []
+    last_seen: dict[tuple, datetime] = {}
+
+    for alert in alerts:
+        same = (alert.date, round(alert.amount, 2))
+        repeat = (*same, alert.name.lower())
+
+        # Phones sometimes send one notification twice within moments.
+        sent_twice = (
+            repeat in last_seen
+            and alert.received_at - last_seen[repeat] <= timedelta(minutes=2)
+        )
+        last_seen[repeat] = alert.received_at
+
+        already_saved = saved[same] > 0
+        if already_saved:
+            saved[same] -= 1
+
+        response.append({
+            "id": alert.id,
+            "app_name": alert.app_name,
+            "name": alert.name,
+            "amount": alert.amount,
+            "category": alert.category,
+            "date": alert.date.isoformat(),
+            "status": (
+                "possible_duplicate" if already_saved
+                else "sent_twice" if sent_twice
+                else "new" if alert.is_certain
+                else "unsure"
+            ),
+        })
+
+    last_received = connection.last_received_at if connection else None
+    if last_received and last_received.tzinfo is None:
+        last_received = last_received.replace(tzinfo=timezone.utc)
+
+    return {
+        "connected": connection is not None,
+        "last_received_at": last_received.isoformat() if last_received else None,
+        "last_result": connection.last_result if connection else None,
+        "alerts": response[::-1],
+    }
+
+
+@app.post("/alerts/connection", status_code=201)
+def connect_phone(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a new key for the user's phone. Any earlier key stops working."""
+
+    key = f"fai_{secrets.token_urlsafe(32)}"
+    db.merge(
+        AlertConnection(
+            user_id=current_user.id,
+            key_hash=hash_alert_key(key),
+            last_received_at=None,
+            last_result=None,
+        )
+    )
+    db.commit()
+
+    return {"key": key}
+
+
+@app.delete("/alerts/connection")
+def disconnect_phone(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    db.query(AlertConnection).filter(
+        AlertConnection.user_id == current_user.id
+    ).delete()
+    db.commit()
+
+    return {"message": "Your phone has been disconnected."}
+
+
+@app.delete("/alerts/{alert_id}")
+def dismiss_alert(
+    alert_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    db.query(PendingAlert).filter(
+        PendingAlert.id == alert_id,
+        PendingAlert.user_id == current_user.id,
+    ).delete()
+    db.commit()
+
+    return {"message": "Alert dismissed."}
+
+
 async def uploaded_file(request: Request) -> bytes:
     """Read an uploaded file, stopping as soon as it is too large."""
     content = bytearray()
@@ -816,6 +1054,46 @@ def change_category_by_name(
 
 class StatementExpense(ExpenseCreate):
     source_key: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ApprovedAlert(ExpenseCreate):
+    id: int
+
+
+class AlertApproval(BaseModel):
+    alerts: list[ApprovedAlert] = Field(min_length=1, max_length=MAX_PENDING_ALERTS)
+
+
+@app.post("/alerts/approve", status_code=201)
+def approve_alerts(
+    approval: AlertApproval,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Save the approved alerts as expenses."""
+
+    added = 0
+
+    for alert in approval.alerts:
+        # Only the request that removes the alert may save it, so tapping
+        # twice cannot add the same payment twice.
+        removed = db.query(PendingAlert).filter(
+            PendingAlert.id == alert.id,
+            PendingAlert.user_id == current_user.id,
+        ).delete()
+
+        if removed:
+            db.add(
+                Expense(
+                    **alert.model_dump(exclude={"id"}),
+                    user_id=current_user.id,
+                )
+            )
+            added += 1
+
+    db.commit()
+
+    return {"added": added}
 
 
 class StatementImport(BaseModel):
