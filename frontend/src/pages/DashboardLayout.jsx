@@ -1,5 +1,6 @@
 
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 const navItems = [
   { path: "/dashboard", label: "Dashboard", icon: "◈" },
@@ -24,6 +25,9 @@ const activeLinkStyle =
 
 function DashboardLayout({ children }) {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const [showMore, setShowMore] = useState(false);
 
   // Read the currently logged-in user.
   let user = null;
@@ -40,6 +44,20 @@ function DashboardLayout({ children }) {
   const visibleNavItems = isAdmin
     ? [...navItems, adminNavItem]
     : navItems;
+
+  // Phones have room for four links. The rest open from "More".
+  const mainNavItems = visibleNavItems.slice(0, 4);
+  const moreNavItems = visibleNavItems.slice(4);
+  const onMorePage = moreNavItems.some(
+    (item) => item.path === location.pathname
+  );
+
+  const mobileLinkStyle = (isActive) =>
+    `flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[10px] transition ${
+      isActive
+        ? "bg-emerald-50 font-bold text-[#087F5B]"
+        : "text-slate-500 hover:bg-emerald-50"
+    }`;
 
   function handleLogout() {
     sessionStorage.removeItem("financeai_access_token");
@@ -163,24 +181,55 @@ function DashboardLayout({ children }) {
         {children}
       </main>
 
+      {/* Tapping outside the More menu closes it. */}
+      {showMore && (
+        <div
+          className="fixed inset-0 z-20 md:hidden"
+          aria-hidden="true"
+          onClick={() => setShowMore(false)}
+        />
+      )}
+
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-emerald-900/10 bg-white/95 px-1 py-2 shadow-lg backdrop-blur md:hidden"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setShowMore(false);
+        }}
       >
+        {showMore && (
+          <div
+            id="more-menu"
+            className="absolute bottom-full right-2 mb-2 w-52 rounded-2xl border border-emerald-900/10 bg-white p-2 shadow-xl"
+          >
+            {moreNavItems.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                end
+                onClick={() => setShowMore(false)}
+                className={({ isActive }) =>
+                  `${navLinkStyle} ${isActive ? activeLinkStyle : ""}`
+                }
+              >
+                <span className="w-5 text-center" aria-hidden="true">
+                  {item.icon}
+                </span>
+                {item.label}
+              </NavLink>
+            ))}
+          </div>
+        )}
+
         <div className="mx-auto flex max-w-lg items-center justify-around gap-1">
-          {visibleNavItems.slice(0, isAdmin ? 5 : 4).map((item) => (
+          {mainNavItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
               end
-              className={({ isActive }) =>
-                `flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[10px] transition ${
-                  isActive
-                    ? "bg-emerald-50 font-bold text-[#087F5B]"
-                    : "text-slate-500 hover:bg-emerald-50"
-                }`
-              }
+              onClick={() => setShowMore(false)}
+              className={({ isActive }) => mobileLinkStyle(isActive)}
             >
               <span className="text-lg" aria-hidden="true">
                 {item.icon}
@@ -188,6 +237,19 @@ function DashboardLayout({ children }) {
               <span>{item.label}</span>
             </NavLink>
           ))}
+
+          <button
+            type="button"
+            onClick={() => setShowMore(!showMore)}
+            aria-expanded={showMore}
+            aria-controls="more-menu"
+            className={mobileLinkStyle(showMore || onMorePage)}
+          >
+            <span className="text-lg" aria-hidden="true">
+              ☰
+            </span>
+            <span>More</span>
+          </button>
         </div>
       </nav>
     </div>
