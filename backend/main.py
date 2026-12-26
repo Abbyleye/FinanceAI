@@ -17,7 +17,7 @@ from ai_service import generate_spending_insights
 from auth import router as auth_router
 from bank_alerts import read_bank_alert
 from database import Base, SessionLocal, engine
-from models import AdminAuditLog, Expense, User
+from models import AdminAuditLog, Expense, User, UserFinances
 from security import verify_access_token
 
 
@@ -557,6 +557,48 @@ def create_expense(
             status_code=500,
             detail="Could not save the expense.",
         ) from error
+
+
+class FinancesUpdate(BaseModel):
+    monthly_budget: FiniteFloat = Field(default=0, ge=0, le=1e15)
+    available_balance: FiniteFloat = Field(default=0, ge=0, le=1e15)
+
+
+def finances_response(finances: UserFinances | None):
+    return {
+        "monthly_budget": finances.monthly_budget if finances else None,
+        "available_balance": finances.available_balance if finances else None,
+    }
+
+
+@app.get("/me/finances")
+def get_finances(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return finances_response(db.get(UserFinances, current_user.id))
+
+
+@app.patch("/me/finances")
+def update_finances(
+    changes: FinancesUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    finances = db.get(UserFinances, current_user.id)
+
+    if finances is None:
+        finances = UserFinances(user_id=current_user.id)
+        db.add(finances)
+
+    # Change only the figures that were sent.
+    for name, value in changes.model_dump(exclude_unset=True).items():
+        setattr(finances, name, value)
+
+    db.commit()
+    db.refresh(finances)
+
+    return finances_response(finances)
 
 
 class BankAlertText(BaseModel):

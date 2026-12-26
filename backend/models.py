@@ -114,3 +114,16 @@ class PasswordResetToken(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+
+class UserFinances(Base):
+    """A user's own monthly budget and manually entered balance."""
+
+    __tablename__ = "user_finances"
+
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+
+    # Empty until the user sets a value.
+    monthly_budget = Column(Float, nullable=True)
+    available_balance = Column(Float, nullable=True)

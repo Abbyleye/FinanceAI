@@ -1,6 +1,8 @@
 
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import { loadFinances, saveFinances } from "../finances";
 
 const inputStyle =
   "w-full rounded-xl border border-emerald-900/15 bg-white px-4 py-3 text-slate-800 outline-none focus:border-[#087F5B] focus:ring-2 focus:ring-emerald-600/15";
@@ -9,9 +11,9 @@ const buttonStyle =
   "rounded-xl bg-[#087F5B] px-5 py-3 font-semibold text-white transition hover:bg-[#066749]";
 
 function Settings() {
-  const [budget, setBudget] = useState(
-    () => localStorage.getItem("financeai_budget") || "100000"
-  );
+  const navigate = useNavigate();
+
+  const [budget, setBudget] = useState("");
 
   const [currency, setCurrency] = useState(
     () => localStorage.getItem("financeai_currency") || "NGN"
@@ -34,7 +36,32 @@ function Settings() {
 
   const [message, setMessage] = useState("");
 
-  function handleSave(event) {
+  async function apiFetch(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    headers.set(
+      "Authorization",
+      `Bearer ${sessionStorage.getItem("financeai_access_token")}`
+    );
+
+    const response = await fetch(url, { ...options, headers });
+
+    if (response.status === 401) {
+      sessionStorage.removeItem("financeai_access_token");
+      sessionStorage.removeItem("financeai_user");
+      navigate("/login", { replace: true });
+    }
+
+    return response;
+  }
+
+  useEffect(() => {
+    loadFinances(apiFetch)
+      .then((finances) => setBudget(String(finances.budget)))
+      .catch(() => setMessage("FinanceAI could not load your budget. Please reload the page."));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleSave(event) {
     event.preventDefault();
 
     if (budget.trim() === "" || !Number.isFinite(Number(budget)) || Number(budget) < 0) {
@@ -42,7 +69,13 @@ function Settings() {
       return;
     }
 
-    localStorage.setItem("financeai_budget", String(Number(budget)));
+    try {
+      await saveFinances(apiFetch, { monthly_budget: Number(budget) });
+    } catch {
+      setMessage("FinanceAI could not save your settings. Please try again.");
+      return;
+    }
+
     localStorage.setItem("financeai_currency", currency);
     localStorage.setItem(
       "financeai_notifications",

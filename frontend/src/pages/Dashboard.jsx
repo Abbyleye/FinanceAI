@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 
 import BankAlertReader from "../components/BankAlertReader";
+import { loadFinances, saveFinances } from "../finances";
 
 import {
 
@@ -123,23 +124,14 @@ function Dashboard({ view = "dashboard" }) {
 
   const aiRequestId = useRef(0);
 
-  const [balance, setBalance] = useState(() => {
+  // "loading", "ready" or "failed". Figures are shown only when ready.
+  const [financesStatus, setFinancesStatus] = useState("loading");
 
-    const saved = localStorage.getItem("financeai_balance");
-
-    return saved !== null && saved !== "" ? Number(saved) : 250000;
-
-  });
+  const [balance, setBalance] = useState(0);
 
   const [editingBalance, setEditingBalance] = useState(false);
 
-  const [monthlyBudget, setMonthlyBudget] = useState(() => {
-
-    const saved = localStorage.getItem("financeai_budget");
-
-    return saved !== null && saved !== "" ? Number(saved) : 100000;
-
-  });
+  const [monthlyBudget, setMonthlyBudget] = useState(0);
 
   const [budgetInput, setBudgetInput] = useState("");
 
@@ -245,6 +237,21 @@ function Dashboard({ view = "dashboard" }) {
 
   }
 
+  function showFinances(finances) {
+    setMonthlyBudget(finances.budget);
+    setBalance(finances.balance);
+    setFinancesStatus("ready");
+  }
+
+  async function loadSavedFinances() {
+    try {
+      showFinances(await loadFinances(apiFetch));
+    } catch (err) {
+      setFinancesStatus("failed");
+      setError(err.message);
+    }
+  }
+
   async function loadAIInsights(budgetToUse = monthlyBudget) {
 
     const requestId = ++aiRequestId.current;
@@ -311,7 +318,13 @@ function Dashboard({ view = "dashboard" }) {
 
   useEffect(() => {
 
+    // Older versions kept these in the browser, where another person
+    // using the same browser could see them.
+    localStorage.removeItem("financeai_budget");
+    localStorage.removeItem("financeai_balance");
+
     loadExpenses();
+    loadSavedFinances();
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
 
@@ -319,13 +332,13 @@ function Dashboard({ view = "dashboard" }) {
 
   useEffect(() => {
 
-    localStorage.setItem("financeai_budget", String(monthlyBudget));
-
-    loadAIInsights(monthlyBudget);
+    if (financesStatus === "ready") {
+      loadAIInsights(monthlyBudget);
+    }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
 
-  }, [monthlyBudget]);
+  }, [monthlyBudget, financesStatus]);
 
   const now = new Date();
 
@@ -369,7 +382,14 @@ function Dashboard({ view = "dashboard" }) {
 
   }, 0);
 
-  const budgetRemaining = monthlyBudget - monthlySpending;
+  const budgetRemaining =
+    financesStatus === "ready" ? monthlyBudget - monthlySpending : 0;
+
+  const financesMoney = (value) => {
+    if (financesStatus === "loading") return "Loading...";
+    if (financesStatus === "failed") return "Unavailable";
+    return money(value);
+  };
 
   const categorySpending = expenses.reduce((result, expense) => {
 
@@ -431,7 +451,7 @@ function Dashboard({ view = "dashboard" }) {
     setDate(suggestion.date || getToday());
   };
 
-  const handleBalanceSubmit = (event) => {
+  const handleBalanceSubmit = async (event) => {
 
     event.preventDefault();
 
@@ -455,17 +475,17 @@ function Dashboard({ view = "dashboard" }) {
 
     const newBalance = Number(value);
 
-    setBalance(newBalance);
-
-    localStorage.setItem("financeai_balance", String(newBalance));
-
-    setEditingBalance(false);
-
-    setError("");
+    try {
+      showFinances(await saveFinances(apiFetch, { available_balance: newBalance }));
+      setEditingBalance(false);
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
 
   };
 
-  const handleBudgetSubmit = (event) => {
+  const handleBudgetSubmit = async (event) => {
 
     event.preventDefault();
 
@@ -485,13 +505,14 @@ function Dashboard({ view = "dashboard" }) {
 
     }
 
-    setMonthlyBudget(Number(budgetInput));
-
-    setBudgetInput("");
-
-    setShowBudgetForm(false);
-
-    setError("");
+    try {
+      showFinances(await saveFinances(apiFetch, { monthly_budget: Number(budgetInput) }));
+      setBudgetInput("");
+      setShowBudgetForm(false);
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
 
   };
 
@@ -842,7 +863,7 @@ function Dashboard({ view = "dashboard" }) {
 
               <h3 className="mt-5 break-words text-2xl font-extrabold">
 
-                {money(balance)}
+                {financesMoney(balance)}
 
               </h3>
 
@@ -1006,7 +1027,7 @@ function Dashboard({ view = "dashboard" }) {
 
               <h3 className={`mt-6 break-words text-2xl font-extrabold ${budgetRemaining < 0 ? "text-red-600" : "text-[#087F5B]"}`}>
 
-                {money(budgetRemaining)}
+                {financesMoney(budgetRemaining)}
 
               </h3>
 
@@ -1035,7 +1056,7 @@ function Dashboard({ view = "dashboard" }) {
 
               <p className="mt-2 text-sm text-slate-500">
 
-                Your current budget is {money(monthlyBudget)}
+                Your current budget is {financesMoney(monthlyBudget)}
 
               </p>
 
@@ -1071,10 +1092,10 @@ function Dashboard({ view = "dashboard" }) {
 
               <span className={`font-semibold ${budgetRemaining < 0 ? "text-red-600" : "text-[#087F5B]"}`}>
 
-                {monthlyBudget > 0
-
+                {financesStatus !== "ready"
+                  ? "—"
+                  : monthlyBudget > 0
                   ? `${Math.round(budgetUsed)}%`
-
                   : monthlySpending > 0
 
                     ? "Over budget"
