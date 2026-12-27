@@ -68,6 +68,8 @@ function BankAlerts() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(null);
 
   const selected = payments.filter((payment) => payment.selected);
   const total = selected.reduce((sum, payment) => sum + payment.amount, 0);
@@ -106,6 +108,7 @@ function BankAlerts() {
     const { alerts, ...status } = await send("/alerts");
 
     setConnection(status);
+    setCheckedAt(new Date());
     setPayments(
       alerts.map((alert) => ({
         ...alert,
@@ -121,6 +124,12 @@ function BankAlerts() {
     run(loadAlerts);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function refresh() {
+    setRefreshing(true);
+    await run(loadAlerts);
+    setRefreshing(false);
+  }
 
   const approve = () =>
     run(async () => {
@@ -194,10 +203,17 @@ function BankAlerts() {
         <>
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-xl font-bold text-slate-900">To review ({payments.length})</h3>
-            <button type="button" onClick={() => run(loadAlerts)} disabled={busy} className="text-sm font-semibold text-[#087F5B] underline">
-              Refresh
+            <button type="button" onClick={refresh} disabled={busy} className={`${secondaryStyle} disabled:cursor-wait disabled:opacity-60`}>
+              {refreshing ? "Refreshing..." : "Refresh"}
             </button>
           </div>
+
+          <p role="status" className="mt-2 text-xs text-slate-500">
+            {refreshing
+              ? "Checking for alerts. This can take a minute if FinanceAI was asleep."
+              : checkedAt &&
+                `Last checked at ${checkedAt.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", second: "2-digit" })}`}
+          </p>
 
           {payments.length === 0 ? (
             <p className="mt-3 rounded-xl border border-emerald-900/10 bg-white p-5 text-sm text-slate-500">
@@ -246,14 +262,22 @@ function BankAlerts() {
             {newKey && (
               <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
                 <p className="text-sm text-amber-900">
-                  Copy these into the automation app on your phone. The key is
-                  shown only once. Keep it private, like a password.
+                  Copy your key now, because it is shown only once. Keep it
+                  private, like a password.
                 </p>
+                <CopyField label="Key" value={newKey} />
+              </div>
+            )}
+
+            {connection.connected && (
+              <details className="mt-5 rounded-xl border border-emerald-900/10 p-4" open={newKey !== ""}>
+                <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+                  Details for the automation app on your phone
+                </summary>
                 <CopyField label="Address" value={`${API_URL}/alerts/incoming`} />
                 <CopyField label="Header name" value="X-Alert-Key" />
-                <CopyField label="Key" value={newKey} />
                 <CopyField label="Message" value={"{not_app_name}\n{not_title}\n{notification}"} />
-              </div>
+              </details>
             )}
 
             <div className="mt-5 flex flex-wrap gap-3">
